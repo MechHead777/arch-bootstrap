@@ -17,6 +17,7 @@ ttf-jetbrains-mono-nerd
 
 # Audio
 pipewire
+pipewire-alsa
 pipewire-pulse
 wireplumber
 
