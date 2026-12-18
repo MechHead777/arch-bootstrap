@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Enables the network and container services.
+# Enables network, container and hardware-specific user services.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,3 +21,14 @@ for service in NetworkManager.service docker.service; do
         run sudo systemctl enable --now "$service"
     fi
 done
+
+if [[ $(detect_profile) == laptop &&
+      $(cat /sys/class/dmi/id/sys_vendor 2>/dev/null) == Framework &&
+      $(cat /sys/class/dmi/id/product_name 2>/dev/null) == 'Laptop 13 (AMD Ryzen AI 300 Series)' ]]; then
+    info "Framework microphone switching"
+    run install -Db -m755 "$repo/system/framework-mic" "$HOME/.local/libexec/framework-mic"
+    run install -Db -m644 "$repo/system/framework-mic.service" "$HOME/.config/systemd/user/framework-mic.service"
+    run systemctl --user daemon-reload
+    run systemctl --user enable framework-mic.service
+    run systemctl --user restart framework-mic.service
+fi

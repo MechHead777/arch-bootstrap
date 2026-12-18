@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# The headset input stays visible when unplugged. Follow the output jack instead.
+set -euo pipefail
+export LC_ALL=C
+previous=
+
+select_mic() {
+    local card jack profile current mic source
+    read -r card jack current < <(pactl list cards | awk '
+        /Name: alsa_card/ {card=$2; profile=""}
+        /Active Profile:/ {sub(/^.*Active Profile: /,""); profile=$0}
+        /\[Out\] Headphones:.*availability group: Headphone,/ && profile ~ /^HiFi .*Mic1/ && card ~ /^alsa_card[.]pci-/ {
+            if (/not available\)$/) print card, "out", profile
+            else if (/ available\)$/) print card, "in", profile
+        }') || return 0
+    case "$jack" in
+        in) profile="HiFi (Headphones, Headset, Mic1)"; mic=Headset ;;
+        out) profile="HiFi (Mic1, Mic2, Speaker)"; mic=Mic2 ;;
+    esac
+    if [[ $current != "$profile" ]]; then
+        pactl set-card-profile "$card" "$profile"
+    elif [[ $previous == "$card:$jack" ]]; then
+        return 0
+    fi
+    source="alsa_input.${card#alsa_card.}.HiFi__${mic}__source"
+    # Profile changes create new nodes asynchronously.
+    for ((i=0; i<30; i++)); do
+        if pactl list short sources | cut -f2 | grep -Fx "$source" >/dev/null; then
+            if [[ $mic == Mic2 ]]; then
+                pactl set-source-volume "$source" 30%
+            fi
+            pactl set-default-source "$source"
+            previous="$card:$jack"
+            echo "Headphones $jack, selected $mic"
+            return
+        fi
+        sleep 0.1
+    done
+    echo "Timed out waiting for $source" >&2
+    exit 1
+}
+
+# Subscribe before the initial check so a jack change cannot be missed.
+exec 3< <(pactl subscribe)
+select_mic
+while IFS= read -r event <&3; do
+    if [[ $event == *" on card #"* ]]; then
+        sleep 0.25
+        select_mic
+    fi
+done
